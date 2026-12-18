@@ -110,11 +110,12 @@
     $('setCat').addEventListener('change', (e) => { settings.cat = e.target.value; changed(false); });
     $('btnReset').onclick = () => { settings = Object.assign({}, DEFAULTS); changed(true); };
     $('btnWipe').onclick = async () => {
-      if (!confirm('Видалити ВСІ рецепти? Цю дію неможливо скасувати.')) return;
+      const where = RecipeDB.isCloud ? 'з акаунта (і з усіх твоїх пристроїв)' : 'з цього пристрою';
+      if (!confirm('Видалити ВСІ рецепти ' + where + '? Цю дію неможливо скасувати.')) return;
       for (const r of all) await RecipeDB.remove(r.id);
       await reload();
     };
-    $('btnSettings').onclick = () => { syncSettingsUI(); $('settings').hidden = false; };
+    $('btnSettings').onclick = () => { syncSettingsUI(); updateWipeLabel(); $('settings').hidden = false; };
     $('setClose').onclick = () => { $('settings').hidden = true; };
     $('settings').addEventListener('mousedown', (e) => { if (e.target === $('settings')) $('settings').hidden = true; });
   }
@@ -225,17 +226,358 @@
 
   // ---------- Ініціалізація ----------
   async function start() {
-    await RecipeDB.init();
-    if ((await RecipeDB.count()) === 0 && Array.isArray(window.SAMPLE_RECIPES)) {
-      for (const r of window.SAMPLE_RECIPES) await RecipeDB.save(Object.assign({}, r));
-    }
     loadSettings();
     fillSelects();
     bind();
     bindSettings();
+    bindAccount();
     document.querySelectorAll('select').forEach(enhanceSelect);
     applySettings();
+    showLoading();
+    await RecipeDB.init();
+    await Promise.race([RecipeDB.ready, new Promise((res) => setTimeout(res, 4000))]);
+    if (!RecipeDB.isCloud && (await RecipeDB.count()) === 0 && Array.isArray(window.SAMPLE_RECIPES)) {
+      for (const r of window.SAMPLE_RECIPES) await RecipeDB.save(Object.assign({}, r));
+    }
+    booted = true;
+    updateWipeLabel();
     await reload();
+  }
+
+  let booted = false;
+  function showLoading() {
+    const book = $('book');
+    book.textContent = '';
+    const box = el('div', 'loading');
+    box.appendChild(el('div', 'spinner'));
+    box.appendChild(el('p', null, 'Відкриваємо книгу…'));
+    book.appendChild(box);
+    $('pageInfo').textContent = '';
+  }
+
+  // ---------- Зміни з хмари (вхід, вихід, інший пристрій) ----------
+  let pendingChange = false;
+  async function onDbChange() {
+    if (!booted) return;
+    if (!$('modal').hidden) { pendingChange = true; return; } // форма відкрита — не чіпаємо
+    pendingChange = false;
+    const p = pages[cur];
+    const keepId = p && p.type === 'recipe' ? p.r.id : null;
+    const keepIdx = cur;
+    all = await RecipeDB.getAll();
+    applyFilters();
+    let i = keepId ? pages.findIndex((x) => x.type === 'recipe' && x.r.id === keepId) : -1;
+    cur = i >= 0 ? i : Math.min(keepIdx, pages.length - 1);
+    render();
+    updateWipeLabel();
+    renderAccount();
+  }
+  window.addEventListener('recipedb:change', () => { onDbChange().catch(console.error); });
+  new MutationObserver(() => { if ($('modal').hidden && pendingChange) onDbChange().catch(console.error); })
+    .observe($('modal'), { attributes: true, attributeFilter: ['hidden'] });
+
+  function updateWipeLabel() {
+    $('btnWipe').textContent = RecipeDB.isCloud ? 'Видалити всі рецепти з акаунта' : 'Видалити всі рецепти з пристрою';
+  }
+
+  // ---------- Особистий кабінет ----------
+  let accTab = 'in';         // in | up
+  let accView = 'main';      // main | pass | delete
+  let accMsg = null;         // { text, kind: 'err'|'ok' }
+  let accBusy = false;
+  let resendUntil = 0, resendTimer = null;
+  let unsubCloud = null, cloudHooked = false;
+  let localN = 0;
+
+  function cloudState() { return (window.Cloud && window.Cloud.state) || { user: null, syncing: false, error: null }; }
+  function cloudOk() { return !!(window.Cloud && window.Cloud.available !== false); }
+
+  function updateAvatar() {
+    const u = cloudOk() ? cloudState().user : null;
+    $('avatarChar').textContent = u && u.email ? u.email.charAt(0).toUpperCase() : '👤';
+    $('btnAccount').classList.toggle('in', !!u);
+    const mode = $('avatarMode');
+    const cloud = RecipeDB.isCloud;
+    mode.textContent = cloud ? '☁' : '📱';
+    mode.classList.toggle('cloud', cloud);
+    mode.title = cloud ? 'Рецепти в акаунті' : 'Лише на цьому пристрої';
+  }
+
+  function hookCloud() {
+    if (cloudHooked || !window.Cloud || typeof window.Cloud.onChange !== 'function') return;
+    cloudHooked = true;
+    unsubCloud = window.Cloud.onChange(() => { updateAvatar(); updateWipeLabel(); renderAccount(); });
+  }
+
+  function bindAccount() {
+    $('btnAccount').onclick = () => {
+      hookCloud(); accView = 'main'; accMsg = null;
+      openAccount();
+    };
+    $('accClose').onclick = () => { $('account').hidden = true; };
+    $('account').addEventListener('mousedown', (e) => { if (e.target === $('account')) $('account').hidden = true; });
+    window.addEventListener('cloud:auth', () => { hookCloud(); updateAvatar(); updateWipeLabel(); renderAccount(); });
+    RecipeDB.ready.then(() => { hookCloud(); updateAvatar(); });
+    updateAvatar();
+  }
+
+  async function openAccount() {
+    $('account').hidden = false;
+    if (cloudOk() && cloudState().user && cloudState().user.verified) {
+      try { localN = await window.Cloud.localCount(); } catch (e) { localN = 0; }
+    }
+    renderAccount();
+  }
+
+  function accField(label, type, name, ac, ph) {
+    const lb = el('label', null, label);
+    const wrap = el('div', 'pw-wrap');
+    const inp = el('input');
+    inp.type = type; inp.name = name; inp.autocomplete = ac; inp.required = true;
+    if (ph) inp.placeholder = ph;
+    if (type === 'email') { inp.inputMode = 'email'; inp.autocapitalize = 'none'; inp.spellcheck = false; }
+    wrap.appendChild(inp);
+    if (type === 'password') {
+      const eye = el('button', 'pw-eye', '👁');
+      eye.type = 'button'; eye.title = 'Показати пароль'; eye.setAttribute('aria-label', 'Показати пароль');
+      eye.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; eye.classList.toggle('on', show); };
+      wrap.appendChild(eye);
+    }
+    lb.appendChild(wrap);
+    return { lb, inp };
+  }
+
+  function msgBox() {
+    const m = el('div', 'acc-msg' + (accMsg ? ' ' + accMsg.kind : ''), accMsg ? accMsg.text : '');
+    m.setAttribute('role', 'alert');
+    m.hidden = !accMsg;
+    return m;
+  }
+
+  function setBusy(btn, busy, text) {
+    btn.disabled = busy;
+    btn.classList.toggle('busy', busy);
+    if (text) btn.textContent = text;
+  }
+
+  // Виконати дію з індикатором і показом помилки
+  async function runAcc(btn, label, fn) {
+    if (accBusy) return;
+    accBusy = true; accMsg = null;
+    const old = btn.textContent;
+    setBusy(btn, true, label);
+    try { await fn(); }
+    catch (err) { accMsg = { text: (err && err.message) || 'Щось пішло не так', kind: 'err' }; }
+    accBusy = false;
+    renderAccount();
+    if (!btn.isConnected) return;
+    setBusy(btn, false, old);
+  }
+
+  function renderAccount() {
+    const body = $('accBody');
+    if (!body || $('account').hidden) return;
+    // не перемальовуємо, поки користувач щось вводить у відкритій формі без причини
+    const act = document.activeElement;
+    const typing = act && body.contains(act) && act.tagName === 'INPUT' && act.value && !accBusy && accMsg === null && body.dataset.key === viewKey();
+    if (typing) return;
+    const keepEmail = body.querySelector('input[name=email]');
+    const savedEmail = keepEmail && body.dataset.key === viewKey() ? keepEmail.value : '';
+    body.textContent = '';
+    body.dataset.key = viewKey();
+    setTimeout(() => { const ne = body.querySelector('input[name=email]'); if (ne && savedEmail && !ne.value) ne.value = savedEmail; }, 0);
+    const C = window.Cloud;
+    if (!cloudOk()) return renderOffline(body, C);
+    const st = cloudState();
+    if (!st.user) return renderAuth(body);
+    if (!st.user.verified) return renderUnverified(body, st);
+    if (accView === 'pass') return renderPassForm(body);
+    if (accView === 'delete') return renderDeleteForm(body);
+    renderProfile(body, st);
+  }
+  function viewKey() {
+    const u = cloudOk() ? cloudState().user : null;
+    return [cloudOk(), u ? (u.verified ? 'v' : 'u') : 'o', accTab, accView].join('|');
+  }
+
+  function renderOffline(body, C) {
+    body.appendChild(el('div', 'acc-status', '📱 Лише на цьому пристрої'));
+    body.appendChild(el('p', 'acc-note', 'Вхід в акаунт ще не налаштовано або немає інтернету. Рецепти зберігаються тільки на цьому пристрої.'));
+    if (C && C.error) body.appendChild(el('p', 'acc-note small', String(C.error)));
+  }
+
+  function renderAuth(body) {
+    const tabs = el('div', 'seg');
+    [['in', 'Вхід'], ['up', 'Реєстрація']].forEach(([k, t]) => {
+      const b = el('button', accTab === k ? 'on' : '', t);
+      b.type = 'button';
+      b.onclick = () => { accTab = k; accMsg = null; renderAccount(); };
+      tabs.appendChild(b);
+    });
+    body.appendChild(tabs);
+    body.appendChild(el('p', 'acc-note', 'Рецепти зберігатимуться в акаунті й будуть доступні на всіх твоїх пристроях.'));
+
+    const up = accTab === 'up';
+    const form = el('form', 'acc-form');
+    form.noValidate = false;
+    const e = accField('Пошта', 'email', 'email', 'email', 'name@example.com');
+    const p = accField('Пароль', 'password', 'password', up ? 'new-password' : 'current-password', up ? 'Мінімум 6 символів' : '');
+    form.appendChild(e.lb); form.appendChild(p.lb);
+    let p2 = null;
+    if (up) { p2 = accField('Повтори пароль', 'password', 'password2', 'new-password'); form.appendChild(p2.lb); }
+    form.appendChild(msgBox());
+    const go = el('button', 'btn primary', up ? 'Створити акаунт' : 'Увійти');
+    go.type = 'submit';
+    form.appendChild(go);
+    if (!up) {
+      const f = el('button', 'link', 'Забув пароль?');
+      f.type = 'button';
+      f.onclick = () => {
+        const mail = e.inp.value.trim();
+        if (!mail) { accMsg = { text: 'Спершу введи пошту у поле вище', kind: 'err' }; renderAccount(); return; }
+        runAcc(f, 'Надсилаємо…', async () => {
+          await window.Cloud.resetPassword(mail);
+          accMsg = { text: 'Лист для відновлення пароля надіслано на ' + mail, kind: 'ok' };
+        });
+      };
+      form.appendChild(f);
+    }
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const mail = e.inp.value.trim(), pw = p.inp.value;
+      if (up) {
+        if (pw.length < 6) { accMsg = { text: 'Пароль має містити щонайменше 6 символів', kind: 'err' }; renderAccount(); return; }
+        if (pw !== p2.inp.value) { accMsg = { text: 'Паролі не збігаються', kind: 'err' }; renderAccount(); return; }
+      }
+      runAcc(go, up ? 'Створюємо…' : 'Входимо…', async () => {
+        if (up) { await window.Cloud.signUp(mail, pw); startResendTimer(); } else await window.Cloud.signIn(mail, pw);
+      });
+    });
+    body.appendChild(form);
+  }
+
+  function startResendTimer() {
+    resendUntil = Date.now() + 60000;
+    clearInterval(resendTimer);
+    resendTimer = setInterval(() => {
+      const left = Math.ceil((resendUntil - Date.now()) / 1000);
+      const b = $('accResend');
+      if (left <= 0) { clearInterval(resendTimer); resendTimer = null; if (b) { b.disabled = false; b.textContent = 'Надіслати лист ще раз'; } return; }
+      if (b) { b.disabled = true; b.textContent = 'Надіслати ще раз (' + left + ' с)'; }
+    }, 500);
+  }
+
+  function renderUnverified(body, st) {
+    body.appendChild(el('div', 'acc-status', '✉ Підтверди пошту'));
+    body.appendChild(el('p', 'acc-note', 'Ми надіслали лист на ' + st.user.email + '. Перейди за посиланням у листі, потім натисни "Я підтвердив".'));
+    body.appendChild(msgBox());
+    const acts = el('div', 'acc-actions');
+    const ok = el('button', 'btn primary', 'Я підтвердив'); ok.type = 'button';
+    ok.onclick = () => runAcc(ok, 'Перевіряємо…', async () => {
+      const v = await window.Cloud.checkVerified();
+      if (!v) accMsg = { text: 'Пошту ще не підтверджено. Перевір також папку «Спам».', kind: 'err' };
+    });
+    const re = el('button', 'btn'); re.type = 'button'; re.id = 'accResend';
+    re.textContent = 'Надіслати лист ще раз';
+    re.onclick = () => runAcc(re, 'Надсилаємо…', async () => {
+      await window.Cloud.resendVerification();
+      startResendTimer();
+      accMsg = { text: 'Лист надіслано повторно', kind: 'ok' };
+    });
+    const out = el('button', 'btn', 'Вийти'); out.type = 'button';
+    out.onclick = () => runAcc(out, 'Виходимо…', () => window.Cloud.signOut());
+    acts.appendChild(ok); acts.appendChild(re); acts.appendChild(out);
+    body.appendChild(acts);
+    if (resendUntil > Date.now()) { re.disabled = true; startResendTimer(); }
+  }
+
+  function renderProfile(body, st) {
+    body.appendChild(el('div', 'acc-email', st.user.email));
+    const sy = el('div', 'acc-sync' + (st.error ? ' err' : ''));
+    sy.textContent = st.error ? '⚠ ' + st.error : (st.syncing ? '☁ Синхронізація…' : '☁ Синхронізовано');
+    body.appendChild(sy);
+    body.appendChild(el('p', 'acc-note', 'Рецептів в акаунті: ' + all.length));
+
+    if (localN > 0) {
+      const box = el('div', 'acc-local');
+      box.appendChild(el('p', null, 'На цьому пристрої є ' + localN + ' ' + plural(localN) + ' без акаунта'));
+      const up = el('button', 'btn primary small', 'Перенести в акаунт'); up.type = 'button';
+      up.onclick = () => runAcc(up, 'Переносимо…', async () => {
+        const n = await window.Cloud.uploadLocal();
+        localN = await window.Cloud.localCount();
+        accMsg = { text: 'Перенесено рецептів: ' + n, kind: 'ok' };
+      });
+      box.appendChild(up);
+      body.appendChild(box);
+    }
+    body.appendChild(msgBox());
+    const acts = el('div', 'acc-actions');
+    const cp = el('button', 'btn', 'Змінити пароль'); cp.type = 'button';
+    cp.onclick = () => { accView = 'pass'; accMsg = null; renderAccount(); };
+    const out = el('button', 'btn', 'Вийти'); out.type = 'button';
+    out.onclick = () => runAcc(out, 'Виходимо…', () => window.Cloud.signOut());
+    acts.appendChild(cp); acts.appendChild(out);
+    body.appendChild(acts);
+
+    const dz = el('div', 'danger-zone');
+    dz.appendChild(el('div', 'set-group', 'Небезпечна зона'));
+    const del = el('button', 'btn danger', 'Видалити акаунт'); del.type = 'button';
+    del.onclick = () => { accView = 'delete'; accMsg = null; renderAccount(); };
+    dz.appendChild(del);
+    body.appendChild(dz);
+  }
+  function plural(n) {
+    const m = n % 10, h = n % 100;
+    if (m === 1 && h !== 11) return 'рецепт';
+    if (m >= 2 && m <= 4 && (h < 12 || h > 14)) return 'рецепти';
+    return 'рецептів';
+  }
+
+  function backBtn() {
+    const b = el('button', 'link', '‹ Назад'); b.type = 'button';
+    b.onclick = () => { accView = 'main'; accMsg = null; renderAccount(); };
+    return b;
+  }
+
+  function renderPassForm(body) {
+    body.appendChild(backBtn());
+    body.appendChild(el('h3', 'acc-sub', 'Змінити пароль'));
+    const form = el('form', 'acc-form');
+    const o = accField('Старий пароль', 'password', 'old', 'current-password');
+    const n = accField('Новий пароль', 'password', 'new', 'new-password', 'Мінімум 6 символів');
+    form.appendChild(o.lb); form.appendChild(n.lb); form.appendChild(msgBox());
+    const go = el('button', 'btn primary', 'Зберегти пароль'); go.type = 'submit';
+    form.appendChild(go);
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (n.inp.value.length < 6) { accMsg = { text: 'Новий пароль має містити щонайменше 6 символів', kind: 'err' }; renderAccount(); return; }
+      runAcc(go, 'Зберігаємо…', async () => {
+        await window.Cloud.changePassword(o.inp.value, n.inp.value);
+        accView = 'main';
+        accMsg = { text: 'Пароль змінено', kind: 'ok' };
+      });
+    });
+    body.appendChild(form);
+  }
+
+  function renderDeleteForm(body) {
+    body.appendChild(backBtn());
+    body.appendChild(el('h3', 'acc-sub', 'Видалити акаунт'));
+    body.appendChild(el('p', 'acc-note', 'Усі рецепти в акаунті буде видалено назавжди. Для підтвердження введи пароль.'));
+    const form = el('form', 'acc-form');
+    const p = accField('Пароль', 'password', 'password', 'current-password');
+    form.appendChild(p.lb); form.appendChild(msgBox());
+    const go = el('button', 'btn danger', 'Видалити акаунт назавжди'); go.type = 'submit';
+    form.appendChild(go);
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (!confirm('Усі рецепти в акаунті буде видалено назавжди. Продовжити?')) return;
+      runAcc(go, 'Видаляємо…', async () => {
+        await window.Cloud.deleteAccount(p.inp.value);
+        accView = 'main';
+      });
+    });
+    body.appendChild(form);
   }
 
   function fillSelects() {
@@ -689,7 +1031,7 @@
 
     // Клавіші ←/→ (не під час введення тексту)
     document.addEventListener('keydown', (e) => {
-      if (!$('modal').hidden || !$('settings').hidden) { if (e.key === 'Escape') { $('modal').hidden = true; $('settings').hidden = true; } return; }
+      if (!$('modal').hidden || !$('settings').hidden || !$('account').hidden) { if (e.key === 'Escape') { $('modal').hidden = true; $('settings').hidden = true; $('account').hidden = true; } return; }
       const t = e.target.tagName;
       if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || e.target.closest('.dd')) return;
       if (e.key === 'ArrowLeft') go(-1);

@@ -1,0 +1,28 @@
+rules_version = '2';
+// Кожен користувач має доступ ЛИШЕ до власних рецептів і лише після підтвердження пошти.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(uid) {
+      return request.auth != null
+        && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+    function validRecipe(d) {
+      return d.keys().hasOnly(['id','title','category','ingredients','steps','photo','sticker','createdAt','updatedAt'])
+        && d.title is string && d.title.size() <= 200
+        && d.category is string && d.category.size() <= 60
+        && d.ingredients is list && d.ingredients.size() <= 100
+        && d.steps is string && d.steps.size() <= 20000
+        && (d.photo == null || (d.photo is string && d.photo.size() <= 900000))
+        && (d.sticker == null || d.sticker in ['red','yellow','green','blue','purple']);
+    }
+    match /users/{uid}/recipes/{rid} {
+      allow read, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid) && request.resource.data.id == rid && validRecipe(request.resource.data);
+    }
+    // Усе інше заборонено
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

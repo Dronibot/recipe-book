@@ -22,6 +22,7 @@
   <select id="catFilter" aria-label="Категорія"></select>
   <select id="stickerFilter" aria-label="Стікер"></select>
   <button id="btnNew" class="btn primary">＋ Новий рецепт</button>
+  <button id="btnAccount" class="avatar" aria-label="Особистий кабінет" title="Особистий кабінет"><span id="avatarChar">👤</span><i id="avatarMode" class="avatar-mode" aria-hidden="true">📱</i></button>
   <button id="btnSettings" class="btn icon" aria-label="Налаштування" title="Налаштування">⚙</button>
   <input id="importFile" type="file" accept=".json,application/json" hidden>
 </header>
@@ -55,6 +56,15 @@
       <button type="button" id="fCancel" class="btn">Скасувати</button>
     </div>
   </form>
+</div>
+
+<!-- Особистий кабінет -->
+<div id="account" class="modal" hidden>
+  <div class="paper-form account" role="dialog" aria-labelledby="accTitle">
+    <div class="set-head"><h2 id="accTitle">Особистий кабінет</h2>
+      <button type="button" id="accClose" class="btn icon small" aria-label="Закрити">✕</button></div>
+    <div id="accBody" class="acc-body"></div>
+  </div>
 </div>
 
 <!-- Налаштування -->
@@ -102,7 +112,9 @@
 
 <script src="storage.js"></script>
 <script src="sample-data.js"></script>
+<script src="firebase-config.js"></script>
 <script src="app.js"></script>
+<script type="module" src="cloud.js"></script>
 <script>
 // Реєстрація офлайн-кешу (працює лише з http/https, не з file://)
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {

@@ -164,9 +164,48 @@
     });
   }
 
+  // ===== Перемикання між локальною базою і хмарою (Firebase) =====
+  // cloud.js викликає RecipeDB.useBackend(backend) після входу і useBackend(null) після виходу.
+  var local = { getAll: getAll, get: get, save: save, remove: remove, count: count };
+  var cloud = null;
+  function route(name) {
+    return function () { var b = cloud || local; return b[name].apply(null, arguments); };
+  }
+  var readyResolve;
+  var ready = new Promise(function (r) { readyResolve = r; });
+  // Якщо хмарний модуль не завантажився (немає інтернету/налаштувань) — працюємо локально.
+  setTimeout(function () { readyResolve(); }, 4000);
+
+  function exportAny() {
+    return route('getAll')().then(function (list) {
+      return JSON.stringify({ app: 'recipe-book', version: 1, recipes: list });
+    });
+  }
+  function importAny(text) {
+    if (!cloud) return importJSON(text);
+    return Promise.resolve().then(function () {
+      var data = JSON.parse(text);
+      var list = Array.isArray(data) ? data : data && data.recipes;
+      if (!Array.isArray(list)) throw new Error('Невірний формат файлу');
+      var items = list.filter(function (r) { return r && typeof r === 'object'; }).map(normalize);
+      return cloud.saveMany(items).then(function () { return items.length; });
+    });
+  }
+
   window.RecipeDB = {
-    init: init, getAll: getAll, get: get, save: save, remove: remove, count: count,
-    compressImage: compressImage, exportJSON: exportJSON, importJSON: importJSON,
-    CATEGORIES: CATEGORIES, STICKERS: STICKERS
+    init: init, getAll: route('getAll'), get: route('get'), save: route('save'),
+    remove: route('remove'), count: route('count'),
+    compressImage: compressImage, exportJSON: exportAny, importJSON: importAny,
+    CATEGORIES: CATEGORIES, STICKERS: STICKERS,
+    normalize: normalize,
+    local: local,                       // завжди локальна база пристрою (для перенесення в акаунт)
+    ready: ready,                       // проміс: вирішено, хмара чи локально
+    markReady: function () { readyResolve(); },
+    get isCloud() { return !!cloud; },
+    useBackend: function (b) {
+      cloud = b || null;
+      readyResolve();
+      window.dispatchEvent(new CustomEvent('recipedb:change', { detail: { cloud: !!cloud } }));
+    }
   };
 })();
