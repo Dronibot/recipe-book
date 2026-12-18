@@ -289,15 +289,19 @@ input[type=file]::file-selector-button:hover { background: rgba(196, 103, 63, .3
   .topbar { padding: 8px 10px; gap: 8px; }
   .logo { width: 100%; font-size: 1.15rem; margin: 0; }
   .topbar input[type=search] { flex: 1 1 100%; }
-  .topbar .dd { flex: 1 1 0; min-width: 0; }
-  .topbar .btn.primary { flex: 1 1 auto; padding: 10px 14px; }
+  /* Ряд 2: два фільтри порівну; ряд 3: «Новий рецепт» + круглі кнопки */
+  .topbar .dd { flex: 1 1 calc(50% - 4px); min-width: 0; }
+  .topbar .btn.primary { flex: 1 1 0; min-width: 0; padding: 10px 14px; white-space: nowrap; }
+  .topbar .avatar, .topbar .btn.icon { flex: 0 0 auto; }
   .stage { padding: 14px 8px 4px; }
   .book {
     height: calc(100vh - 230px); height: calc(100dvh - 230px); min-height: 420px;
     border-width: 8px; border-radius: 18px; outline-offset: -5px;
   }
-  .nav { width: 40px; height: 40px; font-size: 1.5rem; opacity: .9; }
-  .nav-prev { left: 2px; } .nav-next { right: 2px; }
+  /* Стрілки гортання — внизу, по боках від лічильника сторінок, щоб не закривали текст */
+  .nav { top: auto; bottom: -40px; transform: none; width: 40px; height: 36px; font-size: 1.4rem; opacity: 1; border-radius: 999px; }
+  .nav:hover:not(:disabled), .nav:active { transform: none; }
+  .nav-prev { left: 12px; } .nav-next { right: 12px; }
   .sticker { right: 56px; }
   .paper-form { padding: 18px 16px; border-radius: 20px; }
 }

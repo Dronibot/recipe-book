@@ -80,7 +80,9 @@
     if (availW <= 0) return;
     const bw = Math.round(availW * settings.bw / 100);
     const bord = parseFloat(getComputedStyle(book).borderLeftWidth) || 0;
-    const maxH = Math.max(360, window.innerHeight - (mobile ? 230 : 150));
+    // Висота: екран мінус реальна висота верхньої панелі і місце під лічильник/стрілки
+    const bar = document.querySelector('.topbar');
+    const maxH = Math.max(320, window.innerHeight - (bar ? bar.offsetHeight : 90) - (mobile ? 86 : 70));
     let h;
     if (settings.ratio === 'fill') h = maxH;            // на весь екран
     else if (settings.ratio === 'free' || !RATIOS[settings.ratio]) h = settings.bh;
