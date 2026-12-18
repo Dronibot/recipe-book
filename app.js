@@ -39,7 +39,7 @@
     system:   { name: 'Системний',    css: 'system-ui, "Segoe UI", Roboto, sans-serif' }
   };
   const DEFAULTS = { bg: 'ochre', fs: 100, fb: 'georgia', fh: 'script', hs: 100, age: 50, mode: 'auto', flip: true, photos: true, sort: 'date', cat: '',
-    ratio: 'free', bw: 100, bh: 680, pad: 30, tpl: null };
+    ratio: 'fill', bw: 100, bh: 680, pad: 30, tpl: null, v: 2 };
   const RATIOS = { a5: 1.41, square: 1, wide: 0.75 }; // висота / ширина сторінки
   let settings = Object.assign({}, DEFAULTS);
 
@@ -49,7 +49,9 @@
       if (s && typeof s === 'object') settings = Object.assign({}, DEFAULTS, s);
       const num = (v, lo, hi, d) => { v = Math.round(Number(v)); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
       settings.bw = num(settings.bw, 60, 100, 100); settings.bh = num(settings.bh, 400, 1100, 680); settings.pad = num(settings.pad, 10, 50, 30);
-      if (!RATIOS[settings.ratio] && settings.ratio !== 'free') settings.ratio = 'free';
+      // Перехід на v2: за замовчуванням книга заповнює екран
+      if (!s || !s.v) { settings.ratio = 'fill'; settings.bw = 100; settings.v = 2; }
+      if (!RATIOS[settings.ratio] && settings.ratio !== 'free' && settings.ratio !== 'fill') settings.ratio = 'fill';
     } catch (e) { settings = Object.assign({}, DEFAULTS); }
   }
   function saveSettings() {
@@ -74,13 +76,14 @@
     const book = $('book'), stage = book.parentNode;
     const mobile = window.matchMedia('(max-width: 799px)').matches;
     const scs = getComputedStyle(stage);
-    const availW = Math.min(1100, stage.clientWidth - (parseFloat(scs.paddingLeft) || 0) - (parseFloat(scs.paddingRight) || 0));
+    const availW = (stage.clientWidth - (parseFloat(scs.paddingLeft) || 0) - (parseFloat(scs.paddingRight) || 0));
     if (availW <= 0) return;
     const bw = Math.round(availW * settings.bw / 100);
     const bord = parseFloat(getComputedStyle(book).borderLeftWidth) || 0;
-    const maxH = Math.max(360, window.innerHeight - (mobile ? 230 : 170));
+    const maxH = Math.max(360, window.innerHeight - (mobile ? 230 : 150));
     let h;
-    if (settings.ratio === 'free' || !RATIOS[settings.ratio]) h = settings.bh;
+    if (settings.ratio === 'fill') h = maxH;            // на весь екран
+    else if (settings.ratio === 'free' || !RATIOS[settings.ratio]) h = settings.bh;
     else h = (bw - 2 * bord) / (isSingle() ? 1 : 2) * RATIOS[settings.ratio] + 2 * bord;
     h = Math.round(Math.max(320, Math.min(h, maxH)));
     book.style.width = bw + 'px'; book.style.height = h + 'px'; book.style.minHeight = '0';
@@ -151,6 +154,17 @@
     $('setFlip').onclick = () => { settings.flip = !settings.flip; changed(false); };
     $('setPhotos').onclick = () => { settings.photos = !settings.photos; changedBook(); };
     $('setCat').addEventListener('change', (e) => { settings.cat = e.target.value; changed(false); });
+    // Повноекранний режим (ховає панелі браузера/вікна)
+    const fsBtn = $('btnFull');
+    if (fsBtn) {
+      if (!document.fullscreenEnabled) fsBtn.hidden = true;
+      fsBtn.onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+      document.addEventListener('fullscreenchange', () => {
+        fsBtn.textContent = document.fullscreenElement ? '🗗' : '⛶';
+        fsBtn.title = document.fullscreenElement ? 'Вийти з повного екрана' : 'На весь екран';
+        setTimeout(applyBookSize, 120);
+      });
+    }
     $('btnReset').onclick = () => { settings = Object.assign({}, DEFAULTS); changed(true); };
     $('btnWipe').onclick = async () => {
       const where = RecipeDB.isCloud ? 'з акаунта (і з усіх твоїх пристроїв)' : 'з цього пристрою';

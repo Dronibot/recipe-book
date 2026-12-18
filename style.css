@@ -147,7 +147,7 @@ input[type=file]::file-selector-button:hover { background: rgba(196, 103, 63, .3
 /* Книга = єдиний контейнер прокрутки; смуга — справа. Обкладинка — рамка (border), яка не прокручується.
    Усередині — розворот (.spread), що росте разом із вмістом: папір лежить на сторінках, а не на контейнері. */
 .book {
-  position: relative; width: min(1100px, 100%); height: min(680px, calc(100vh - 170px)); height: min(680px, calc(100dvh - 170px));
+  position: relative; width: 100%; height: min(680px, calc(100vh - 170px)); height: min(680px, calc(100dvh - 170px));
   min-height: 320px;
   overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
   border: 12px solid var(--caramel); border-radius: 22px;

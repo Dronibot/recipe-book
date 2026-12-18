@@ -23,6 +23,7 @@
   <select id="stickerFilter" aria-label="Стікер"></select>
   <button id="btnNew" class="btn primary">＋ Новий рецепт</button>
   <button id="btnAccount" class="avatar" aria-label="Особистий кабінет" title="Особистий кабінет"><span id="avatarChar">👤</span><i id="avatarMode" class="avatar-mode" aria-hidden="true">📱</i></button>
+  <button id="btnFull" class="btn icon" aria-label="На весь екран" title="На весь екран">⛶</button>
   <button id="btnSettings" class="btn icon" aria-label="Налаштування" title="Налаштування">⚙</button>
   <input id="importFile" type="file" accept=".json,application/json" hidden>
 </header>
@@ -89,7 +90,7 @@
     <div class="set-group">Сторінки</div>
     <div class="set-row col"><span class="set-label">Пропорції сторінки</span>
       <div id="setRatio" class="seg" role="group">
-        <button type="button" data-v="a5">Книжкова A5</button><button type="button" data-v="square">Квадратна</button><button type="button" data-v="wide">Широка</button><button type="button" data-v="free">Вільна</button></div></div>
+        <button type="button" data-v="fill">На весь екран</button><button type="button" data-v="a5">Книжкова A5</button><button type="button" data-v="square">Квадратна</button><button type="button" data-v="wide">Широка</button><button type="button" data-v="free">Вільна</button></div></div>
     <div class="set-row col"><span class="set-label">Ширина книги <b id="bwVal"></b></span>
       <input id="setBw" class="range" type="range" min="60" max="100" step="1"></div>
     <div id="rowBh" class="set-row col"><span class="set-label">Висота книги (у «Вільній») <b id="bhVal"></b></span>
