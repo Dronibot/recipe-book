@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Книга рецептів</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#8a4a0c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Рецепти">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- Верхня панель -->
+<header class="topbar">
+  <h1 class="logo">Книга рецептів</h1>
+  <input id="search" type="search" placeholder="Пошук за назвою чи інгредієнтом…" aria-label="Пошук">
+  <select id="catFilter" aria-label="Категорія"></select>
+  <select id="stickerFilter" aria-label="Стікер"></select>
+  <button id="btnNew" class="btn primary">＋ Новий рецепт</button>
+  <button id="btnSettings" class="btn icon" aria-label="Налаштування" title="Налаштування">⚙</button>
+  <input id="importFile" type="file" accept=".json,application/json" hidden>
+</header>
+
+<!-- Книга -->
+<main class="stage">
+  <button id="prev" class="nav nav-prev" aria-label="Назад">‹</button>
+  <div id="book" class="book"></div>
+  <button id="next" class="nav nav-next" aria-label="Далі">›</button>
+</main>
+<div id="pageInfo" class="page-info"></div>
+
+<!-- Модальне вікно форми -->
+<div id="modal" class="modal" hidden>
+  <form id="form" class="paper-form">
+    <h2 id="formTitle">Новий рецепт</h2>
+    <label>Назва <input id="fTitle" required></label>
+    <label>Категорія <select id="fCat"></select></label>
+    <label>Інгредієнти (по одному в рядку)
+      <textarea id="fIngr" rows="5"></textarea></label>
+    <label>Спосіб приготування
+      <textarea id="fSteps" rows="6"></textarea></label>
+    <label>Фото
+      <input id="fPhoto" type="file" accept="image/*" capture="environment"></label>
+    <div id="fPreview" class="preview"></div>
+    <button type="button" id="fPhotoDel" class="btn small" hidden>Прибрати фото</button>
+    <div class="field">Стікер <span id="fStickers" class="palette"></span></div>
+    <div class="form-actions">
+      <button type="submit" class="btn primary">Зберегти</button>
+      <button type="button" id="fDelete" class="btn danger">Видалити</button>
+      <button type="button" id="fCancel" class="btn">Скасувати</button>
+    </div>
+  </form>
+</div>
+
+<!-- Налаштування -->
+<div id="settings" class="modal" hidden>
+  <div class="paper-form settings" role="dialog" aria-labelledby="setTitle">
+    <div class="set-head"><h2 id="setTitle">Налаштування</h2>
+      <button type="button" id="setClose" class="btn icon small" aria-label="Закрити">✕</button></div>
+
+    <div class="set-group">Вигляд</div>
+    <div class="set-row col"><span class="set-label">Колір фону</span><div id="setBg" class="swatches"></div></div>
+    <div class="set-row col"><span class="set-label">Вік паперу <b id="ageVal"></b></span>
+      <input id="setAge" class="range" type="range" min="0" max="100" step="5">
+      <div class="range-hint"><span>світліший</span><span>більш вицвілий</span></div></div>
+    <div class="set-row col"><span class="set-label">Режим сторінок</span>
+      <div id="setMode" class="seg" role="group">
+        <button type="button" data-v="auto">Авто</button><button type="button" data-v="one">Одна</button><button type="button" data-v="two">Дві</button></div></div>
+    <div class="set-row"><span class="set-label">Анімація перегортання</span>
+      <button type="button" id="setFlip" class="switch" role="switch" aria-checked="true" aria-label="Анімація перегортання"></button></div>
+    <div class="set-row"><span class="set-label">Показувати фото страв</span>
+      <button type="button" id="setPhotos" class="switch" role="switch" aria-checked="true" aria-label="Показувати фото"></button></div>
+
+    <div class="set-group">Шрифт</div>
+    <div class="set-row col"><span class="set-label">Шрифт тексту рецептів</span><div id="setFontBody" class="fontlist"></div></div>
+    <div class="set-row col"><span class="set-label">Шрифт заголовків</span><div id="setFontHead" class="fontlist"></div></div>
+    <div class="set-row col"><span class="set-label">Розмір тексту <b id="fsVal"></b></span>
+      <input id="setFs" class="range" type="range" min="90" max="130" step="5"></div>
+    <div class="set-row col"><span class="set-label">Розмір заголовків <b id="hsVal"></b></span>
+      <input id="setHs" class="range" type="range" min="80" max="140" step="5"></div>
+
+    <div class="set-group">Рецепти</div>
+    <div class="set-row col"><span class="set-label">Сортування</span>
+      <div id="setSort" class="seg" role="group">
+        <button type="button" data-v="date">За датою</button><button type="button" data-v="title">А–Я</button><button type="button" data-v="sticker">Закладки</button></div></div>
+    <div class="set-row col"><span class="set-label">Категорія за замовчуванням</span><select id="setCat"></select></div>
+
+    <div class="set-group">Дані</div>
+    <div class="set-actions">
+      <button type="button" id="btnExport" class="btn">Експорт (.json)</button>
+      <button type="button" id="btnImport" class="btn">Імпорт (.json)</button>
+      <button type="button" id="btnWipe" class="btn danger">Видалити всі рецепти</button>
+    </div>
+    <div class="set-actions"><button type="button" id="btnReset" class="btn">Скинути налаштування</button></div>
+  </div>
+</div>
+
+<script src="storage.js"></script>
+<script src="sample-data.js"></script>
+<script src="app.js"></script>
+<script>
+// Реєстрація офлайн-кешу (працює лише з http/https, не з file://)
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(function () {});
+}
+// Просимо браузер не видаляти збережені рецепти
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});
+</script>
+</body>
+</html>
