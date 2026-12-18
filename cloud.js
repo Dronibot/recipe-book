@@ -3,7 +3,7 @@
 // Підключається як <script type="module">, ПІСЛЯ storage.js і firebase-config.js.
 const V = '11.0.2';
 const CDN = `https://www.gstatic.com/firebasejs/${V}`;
-const FIELDS = ['id', 'title', 'category', 'ingredients', 'steps', 'photo', 'sticker', 'createdAt', 'updatedAt'];
+const FIELDS = ['id', 'title', 'category', 'ingredients', 'steps', 'photo', 'sticker', 'createdAt', 'updatedAt', 'layout'];
 const MAX_PHOTO = 800000; // символів dataURL; ліміт документа Firestore — 1 МіБ
 
 const listeners = new Set();
@@ -57,7 +57,25 @@ function shrink(dataUrl) {
     img.src = dataUrl;
   });
 }
-const pick = o => { const r = {}; FIELDS.forEach(k => { if (o[k] !== undefined) r[k] = o[k]; }); return r; };
+const BLOCKS = ['photo', 'header', 'stickers', 'ingredients', 'steps'];
+// Розкладка блоків сторінки: лише відомі блоки й поля x, y, w, h (числа), hidden (boolean)
+function cleanLayout(l) {
+  if (!l || typeof l !== 'object' || !l.blocks || typeof l.blocks !== 'object') return null;
+  const blocks = {};
+  for (const k of BLOCKS) {
+    const b = l.blocks[k];
+    if (!b || typeof b !== 'object') continue;
+    const n = v => Math.max(0, Math.min(500, Math.round(Number(v) || 0)));
+    blocks[k] = { x: n(b.x), y: n(b.y), w: Math.max(1, n(b.w)), h: Math.max(1, n(b.h)), hidden: !!b.hidden };
+  }
+  return Object.keys(blocks).length ? { blocks } : null;
+}
+const pick = o => {
+  const r = {};
+  FIELDS.forEach(k => { if (o[k] !== undefined) r[k] = o[k]; });
+  r.layout = cleanLayout(o.layout);
+  return r;
+};
 
 async function start() {
   const cfg = window.FIREBASE_CONFIG;

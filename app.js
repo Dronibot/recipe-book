@@ -38,13 +38,18 @@
     palatino: { name: 'Palatino',     css: '"Palatino Linotype", "Book Antiqua", Palatino, serif' },
     system:   { name: 'Системний',    css: 'system-ui, "Segoe UI", Roboto, sans-serif' }
   };
-  const DEFAULTS = { bg: 'ochre', fs: 100, fb: 'georgia', fh: 'script', hs: 100, age: 50, mode: 'auto', flip: true, photos: true, sort: 'date', cat: '' };
+  const DEFAULTS = { bg: 'ochre', fs: 100, fb: 'georgia', fh: 'script', hs: 100, age: 50, mode: 'auto', flip: true, photos: true, sort: 'date', cat: '',
+    ratio: 'free', bw: 100, bh: 680, pad: 30, tpl: null };
+  const RATIOS = { a5: 1.41, square: 1, wide: 0.75 }; // висота / ширина сторінки
   let settings = Object.assign({}, DEFAULTS);
 
   function loadSettings() {
     try {
       const s = JSON.parse(localStorage.getItem(SETTINGS_KEY));
       if (s && typeof s === 'object') settings = Object.assign({}, DEFAULTS, s);
+      const num = (v, lo, hi, d) => { v = Math.round(Number(v)); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
+      settings.bw = num(settings.bw, 60, 100, 100); settings.bh = num(settings.bh, 400, 1100, 680); settings.pad = num(settings.pad, 10, 50, 30);
+      if (!RATIOS[settings.ratio] && settings.ratio !== 'free') settings.ratio = 'free';
     } catch (e) { settings = Object.assign({}, DEFAULTS); }
   }
   function saveSettings() {
@@ -61,6 +66,25 @@
     root.setProperty('--age', String(0.4 + settings.age / 100 * 1.2)); // 0.4 … 1.6
     document.body.classList.toggle('no-flip', !settings.flip);
     document.body.classList.toggle('no-photos', !settings.photos);
+    applyBookSize();
+  }
+
+  // Розмір книги й внутрішні поля сторінки
+  function applyBookSize() {
+    const book = $('book'), stage = book.parentNode;
+    const mobile = window.matchMedia('(max-width: 799px)').matches;
+    const scs = getComputedStyle(stage);
+    const availW = Math.min(1100, stage.clientWidth - (parseFloat(scs.paddingLeft) || 0) - (parseFloat(scs.paddingRight) || 0));
+    if (availW <= 0) return;
+    const bw = Math.round(availW * settings.bw / 100);
+    const bord = parseFloat(getComputedStyle(book).borderLeftWidth) || 0;
+    const maxH = Math.max(360, window.innerHeight - (mobile ? 230 : 170));
+    let h;
+    if (settings.ratio === 'free' || !RATIOS[settings.ratio]) h = settings.bh;
+    else h = (bw - 2 * bord) / (isSingle() ? 1 : 2) * RATIOS[settings.ratio] + 2 * bord;
+    h = Math.round(Math.max(320, Math.min(h, maxH)));
+    book.style.width = bw + 'px'; book.style.height = h + 'px'; book.style.minHeight = '0';
+    document.documentElement.style.setProperty('--pad', (settings.pad * (mobile ? .55 : 1)).toFixed(1) + 'px');
   }
   function syncSettingsUI() {
     document.querySelectorAll('#setBg .swatch').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.bg));
@@ -76,8 +100,17 @@
     $('setFlip').setAttribute('aria-checked', String(settings.flip));
     $('setPhotos').setAttribute('aria-checked', String(settings.photos));
     $('setCat').value = settings.cat || RecipeDB.CATEGORIES[0];
+    $('setRatio').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === settings.ratio));
+    $('setBw').value = settings.bw; $('bwVal').textContent = settings.bw + '%';
+    $('setBh').value = settings.bh; $('bhVal').textContent = settings.bh + ' px';
+    $('setBh').disabled = settings.ratio !== 'free'; $('rowBh').classList.toggle('dim', settings.ratio !== 'free');
+    $('setPad').value = settings.pad; $('padVal').textContent = settings.pad + ' px';
+    $('tplState').textContent = settings.tpl ? 'Власний шаблон розташування' : 'Типовий шаблон';
+    $('btnTplReset').disabled = !settings.tpl;
   }
+  function changedBook() { changed(false); if (!animating) render(); }
   function changed(relayout) { saveSettings(); applySettings(); syncSettingsUI(); if (relayout) applyFilters(); }
+  let resizeT = null;
   function bindSettings() {
     const bg = $('setBg');
     Object.keys(BG_PRESETS).forEach((k) => {
@@ -105,8 +138,18 @@
     $('setAge').addEventListener('input', (e) => { settings.age = +e.target.value; changed(false); });
     $('setMode').addEventListener('click', (e) => { const v = e.target.dataset.v; if (v) { settings.mode = v; changed(true); } });
     $('setSort').addEventListener('click', (e) => { const v = e.target.dataset.v; if (v) { settings.sort = v; changed(true); } });
+    $('setRatio').addEventListener('click', (e) => { const v = e.target.dataset.v; if (v) { settings.ratio = v; changedBook(); } });
+    $('setBw').addEventListener('input', (e) => { settings.bw = +e.target.value; changedBook(); });
+    $('setBh').addEventListener('input', (e) => { settings.bh = +e.target.value; changedBook(); });
+    $('setPad').addEventListener('input', (e) => { settings.pad = +e.target.value; changedBook(); });
+    $('btnTplReset').onclick = () => { settings.tpl = null; changedBook(); };
+    window.addEventListener('resize', () => {
+      applyBookSize();
+      clearTimeout(resizeT);
+      resizeT = setTimeout(() => { if (booted && !animating && !(ed && ed.busy)) render(); }, 150);
+    });
     $('setFlip').onclick = () => { settings.flip = !settings.flip; changed(false); };
-    $('setPhotos').onclick = () => { settings.photos = !settings.photos; changed(false); };
+    $('setPhotos').onclick = () => { settings.photos = !settings.photos; changedBook(); };
     $('setCat').addEventListener('change', (e) => { settings.cat = e.target.value; changed(false); });
     $('btnReset').onclick = () => { settings = Object.assign({}, DEFAULTS); changed(true); };
     $('btnWipe').onclick = async () => {
@@ -598,6 +641,7 @@
 
   // ---------- Фільтрація ----------
   function applyFilters() {
+    closeEdit();
     const q = $('search').value.trim().toLowerCase();
     const cat = $('catFilter').value;
     const st = $('stickerFilter').value;
@@ -644,6 +688,7 @@
 
   function render() {
     const book = $('book');
+    applyBookSize();
     book.textContent = '';
     const single = isSingle();
     book.classList.toggle('single', single);
@@ -672,46 +717,289 @@
       return pg;
     }
     const r = p.r;
+    const editingThis = !!(ed && ed.id === r.id);
+    if (editingThis) pg.classList.add('editing');
     if (r.sticker) pg.appendChild(el('div', 'sticker ' + r.sticker));
     const edit = el('button', 'edit', '✎');
     edit.title = 'Редагувати';
     edit.onclick = () => openForm(r);
     pg.appendChild(edit);
+    const lb = el('button', 'edit edit2', '✥');
+    lb.title = 'Розташування блоків';
+    lb.setAttribute('aria-label', 'Розташування блоків');
+    lb.onclick = () => startEdit(r);
+    pg.appendChild(lb);
 
-    const photo = el('div', 'photo');
-    if (r.photo) photo.style.backgroundImage = 'url("' + r.photo + '")';
-    else photo.textContent = 'Додати фото';
-    photo.onclick = () => openForm(r);
-    pg.appendChild(photo);
+    // Вміст блоків
+    const content = {
+      photo: () => {
+        const photo = el('div', 'photo');
+        if (r.photo) photo.style.backgroundImage = 'url("' + r.photo + '")';
+        else photo.textContent = 'Додати фото';
+        photo.onclick = () => openForm(r);
+        return [photo];
+      },
+      header: () => [el('h2', null, r.title), el('div', 'cat', r.category || '')],
+      stickers: () => {
+        // Палітра стікерів: клік ставить/знімає колір
+        const pal = el('div', 'palette');
+        RecipeDB.STICKERS.forEach((c) => {
+          const d = el('button', 'dot ' + c + (r.sticker === c ? ' on' : ''));
+          d.type = 'button';
+          d.title = STICKER_NAMES[c] || c;
+          d.onclick = async () => {
+            r.sticker = r.sticker === c ? null : c;
+            await RecipeDB.save(r);
+            keepPage(r.id);
+          };
+          pal.appendChild(d);
+        });
+        return [pal];
+      },
+      ingredients: () => {
+        const ul = el('ul');
+        (r.ingredients || []).forEach((i) => ul.appendChild(el('li', null, i)));
+        return [el('h3', null, 'Інгредієнти'), ul];
+      },
+      steps: () => [el('h3', null, 'Приготування'), el('div', 'steps', r.steps || '')]
+    };
 
-    pg.appendChild(el('h2', null, r.title));
-    pg.appendChild(el('div', 'cat', r.category || ''));
-
-    // Палітра стікерів: клік ставить/знімає колір
-    const pal = el('div', 'palette');
-    RecipeDB.STICKERS.forEach((c) => {
-      const d = el('button', 'dot ' + c + (r.sticker === c ? ' on' : ''));
-      d.type = 'button';
-      d.title = STICKER_NAMES[c] || c;
-      d.onclick = async () => {
-        r.sticker = r.sticker === c ? null : c;
-        await RecipeDB.save(r);
-        keepPage(r.id);
-      };
-      pal.appendChild(d);
-    });
-    pg.appendChild(pal);
-
-    pg.appendChild(el('h3', null, 'Інгредієнти'));
-    const ul = el('ul');
-    (r.ingredients || []).forEach((i) => ul.appendChild(el('li', null, i)));
-    pg.appendChild(ul);
-    pg.appendChild(el('h3', null, 'Приготування'));
-    pg.appendChild(el('div', 'steps', r.steps || ''));
+    let lay = editingThis ? ed.blocks : getLayout(r);
+    if (!editingThis && !settings.photos) {
+      lay = cloneBlocks(lay); lay.photo.hidden = true; lay = compactUp(lay);
+    }
+    const stack = !editingThis && isNarrow(lay);
+    const grid = el('div', 'lgrid' + (editingThis ? ' editing' : '') + (stack ? ' stack' : ''));
+    if (editingThis) { ed.grid = grid; ed.nodes = {}; }
+    BKEYS.filter((k) => editingThis || !lay[k].hidden)
+      .sort((a, b) => lay[a].y - lay[b].y || lay[a].x - lay[b].x || BKEYS.indexOf(a) - BKEYS.indexOf(b))
+      .forEach((k) => {
+        const blk = el('div', 'blk blk-' + k);
+        const bc = el('div', 'bc');
+        content[k]().forEach((n) => bc.appendChild(n));
+        blk.appendChild(bc);
+        setPos(blk, lay[k]);
+        if (editingThis) {
+          blk.classList.add('ed');
+          const tag = el('div', 'tag', BLABEL[k]);
+          const eye = el('button', 'eye');
+          eye.type = 'button';
+          eye.addEventListener('click', (e) => { e.stopPropagation(); toggleHidden(k); });
+          const rz = el('div', 'rz');
+          rz.title = 'Змінити розмір';
+          blk.appendChild(tag); blk.appendChild(eye); blk.appendChild(rz);
+          ed.nodes[k] = blk;
+          bindBlockDrag(blk, k);
+        }
+        grid.appendChild(blk);
+      });
+    pg.appendChild(grid);
+    if (editingThis) paint();
     const idx = pages.indexOf(p);
     pg.appendChild(el('div', 'num', String(idx + 1)));
     return pg;
   }
+
+  // ---------- Розташування блоків ----------
+  const BKEYS = ['photo', 'header', 'stickers', 'ingredients', 'steps'];
+  const BLABEL = { photo: 'Фото', header: 'Заголовок', stickers: 'Закладки', ingredients: 'Інгредієнти', steps: 'Приготування' };
+  const DEF_BLOCKS = {
+    photo: { x: 0, y: 0, w: 12, h: 8 }, header: { x: 0, y: 8, w: 12, h: 3 }, stickers: { x: 0, y: 11, w: 12, h: 2 },
+    ingredients: { x: 0, y: 13, w: 12, h: 4 }, steps: { x: 0, y: 17, w: 12, h: 5 }
+  };
+  let ed = null; // стан режиму розташування: { id, r, blocks, grid, nodes, reset, busy }
+
+  function cleanBlocks(src) {
+    const o = {};
+    const n = (v, lo, hi, d) => { v = Math.round(Number(v)); return isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
+    BKEYS.forEach((k) => {
+      const d = DEF_BLOCKS[k];
+      const s = (src && src.blocks && src.blocks[k]) || {};
+      const w = n(s.w, 1, 12, d.w);
+      o[k] = { x: n(s.x, 0, 12 - w, d.x), y: n(s.y, 0, 150, d.y), w, h: n(s.h, 1, 60, d.h), hidden: s.hidden === true };
+    });
+    return o;
+  }
+  function cloneBlocks(b) { const o = {}; BKEYS.forEach((k) => { o[k] = Object.assign({}, b[k]); }); return o; }
+  function toSaved(b) {
+    const o = {};
+    BKEYS.forEach((k) => { o[k] = { x: b[k].x, y: b[k].y, w: b[k].w, h: b[k].h, hidden: !!b[k].hidden }; });
+    return { blocks: o };
+  }
+  function collide(a, b) { return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h; }
+  // Блоки не перекриваються: рухомий (moved) лишається на місці, решта зсувається вниз
+  function resolveLayout(blocks, moved) {
+    const out = {}, placed = [], order = [];
+    const vis = BKEYS.filter((k) => !blocks[k].hidden);
+    if (moved && !blocks[moved].hidden) order.push(moved);
+    vis.filter((k) => k !== moved)
+      .sort((a, b) => blocks[a].y - blocks[b].y || blocks[a].x - blocks[b].x || BKEYS.indexOf(a) - BKEYS.indexOf(b))
+      .forEach((k) => order.push(k));
+    order.forEach((k) => {
+      const b = Object.assign({}, blocks[k]);
+      while (placed.some((q) => collide(b, q))) b.y++;
+      placed.push(b); out[k] = b;
+    });
+    BKEYS.forEach((k) => { if (blocks[k].hidden) out[k] = Object.assign({}, blocks[k]); });
+    return out;
+  }
+  // Підтягнути видимі блоки вгору, поки не впруться в інші
+  function compactUp(blocks) {
+    const out = {}, placed = [];
+    BKEYS.filter((k) => !blocks[k].hidden)
+      .sort((a, b) => blocks[a].y - blocks[b].y || blocks[a].x - blocks[b].x)
+      .forEach((k) => {
+        const b = Object.assign({}, blocks[k]);
+        while (b.y > 0 && !placed.some((q) => collide(Object.assign({}, b, { y: b.y - 1 }), q))) b.y--;
+        placed.push(b); out[k] = b;
+      });
+    BKEYS.forEach((k) => { if (blocks[k].hidden) out[k] = Object.assign({}, blocks[k]); });
+    return out;
+  }
+  function getLayout(r) {
+    const src = r && r.layout && r.layout.blocks ? r.layout : settings.tpl;
+    return resolveLayout(cleanBlocks(src), null);
+  }
+  function setPos(node, b) {
+    node.style.gridColumn = (b.x + 1) + ' / span ' + b.w;
+    node.style.gridRow = (b.y + 1) + ' / span ' + b.h;
+  }
+  // Чи надто вузькі текстові блоки (< ~120px) — тоді показуємо їх на всю ширину стовпчиком
+  function isNarrow(lay) {
+    const book = $('book');
+    const pad = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pad')) || 30;
+    const pw = book.clientWidth / (isSingle() ? 1 : 2) - 2 * pad;
+    const col = (pw - 11 * 8) / 12;
+    return ['header', 'ingredients', 'steps'].some((k) => !lay[k].hidden && lay[k].w * col + (lay[k].w - 1) * 8 < 120);
+  }
+
+  function paint() {
+    if (!ed) return;
+    BKEYS.forEach((k) => {
+      const n = ed.nodes[k]; if (!n) return;
+      const b = ed.blocks[k];
+      setPos(n, b);
+      n.classList.toggle('off', !!b.hidden);
+      const eye = n.querySelector('.eye');
+      eye.textContent = b.hidden ? '🚫' : '👁';
+      eye.title = b.hidden ? 'Показати блок' : 'Сховати блок';
+      eye.setAttribute('aria-label', eye.title);
+    });
+  }
+  function toggleHidden(key) {
+    if (!ed) return;
+    const b = ed.blocks[key];
+    ed.reset = false;
+    if (!b.hidden) {
+      const bottom = Math.max(0, ...BKEYS.filter((k) => k !== key).map((k) => ed.blocks[k].y + ed.blocks[k].h));
+      b.hidden = true; b.y = Math.min(150, bottom);
+    } else {
+      b.hidden = false; ed.blocks = resolveLayout(ed.blocks, key);
+    }
+    paint();
+  }
+
+  function nearestRow(tops, pos) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < tops.length; i++) { const d = Math.abs(tops[i] - pos); if (d < bd) { bd = d; best = i; } }
+    return best;
+  }
+  function bindBlockDrag(blk, key) {
+    let g = null;
+    blk.addEventListener('pointerdown', (e) => {
+      if (!ed || e.target.closest('.eye')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const isRz = !!e.target.closest('.rz');
+      // на дотик тягнемо лише за мітку й маркер — решта блока лишається для прокрутки
+      if (e.pointerType === 'touch' && !isRz && !e.target.closest('.tag')) return;
+      e.preventDefault(); e.stopPropagation();
+      const cs = getComputedStyle(ed.grid), gr = ed.grid.getBoundingClientRect();
+      const cg = parseFloat(cs.columnGap) || 8, rg = parseFloat(cs.rowGap) || 4;
+      const tops = [0];
+      (cs.gridTemplateRows || '').split(' ').forEach((t) => { const v = parseFloat(t); if (isFinite(v)) tops.push(tops[tops.length - 1] + v + rg); });
+      while (tops.length < 260) tops.push(tops[tops.length - 1] + 24 + rg);
+      g = { id: e.pointerId, x: e.clientX, y: e.clientY, rz: isRz, cell: (gr.width + cg) / 12, tops, base: cloneBlocks(ed.blocks), b0: Object.assign({}, ed.blocks[key]) };
+      try { blk.setPointerCapture(e.pointerId); } catch (_) {}
+      blk.classList.add('active'); ed.busy = true;
+    });
+    blk.addEventListener('pointermove', (e) => {
+      if (!g || e.pointerId !== g.id || !ed) return;
+      const dx = e.clientX - g.x, dy = e.clientY - g.y, b0 = g.b0;
+      const nb = Object.assign({}, b0);
+      if (g.rz) {
+        nb.w = Math.max(1, Math.min(12 - b0.x, b0.w + Math.round(dx / g.cell)));
+        nb.h = Math.max(1, Math.min(60, nearestRow(g.tops, g.tops[b0.y + b0.h] + dy) - b0.y));
+      } else {
+        nb.x = Math.max(0, Math.min(12 - b0.w, b0.x + Math.round(dx / g.cell)));
+        nb.y = Math.max(0, Math.min(150, nearestRow(g.tops, g.tops[b0.y] + dy)));
+      }
+      ed.reset = false;
+      const tmp = cloneBlocks(g.base); tmp[key] = nb;
+      ed.blocks = resolveLayout(tmp, key);
+      paint();
+    });
+    const end = (e) => {
+      if (!g || e.pointerId !== g.id) return;
+      g = null; blk.classList.remove('active');
+      if (ed) ed.busy = false;
+      try { blk.releasePointerCapture(e.pointerId); } catch (_) {}
+    };
+    blk.addEventListener('pointerup', end);
+    blk.addEventListener('pointercancel', end);
+  }
+
+  function startEdit(r) {
+    if (ed || animating) return;
+    ed = { id: r.id, r, blocks: cloneBlocks(getLayout(r)), grid: null, nodes: {}, reset: false, busy: false };
+    document.body.classList.add('layout-editing');
+    render();
+    showBar();
+  }
+  function closeEdit() {
+    ed = null;
+    document.body.classList.remove('layout-editing');
+    const bar = $('layoutBar'); if (bar) bar.remove();
+  }
+  function exitEdit() { closeEdit(); render(); }
+  function showBar() {
+    const old = $('layoutBar'); if (old) old.remove();
+    const bar = el('div', 'layout-bar');
+    bar.id = 'layoutBar';
+    bar.setAttribute('role', 'toolbar');
+    bar.appendChild(el('span', 'lb-title', '✥ Розташування блоків'));
+    [['Зберегти для цього рецепта', saveForRecipe, ' primary'], ['Зберегти як шаблон для всіх', saveAsTemplate, ''],
+     ['Скинути до шаблону', resetToTemplate, ''], ['Скасувати', exitEdit, '']].forEach(([t, fn, c]) => {
+      const b = el('button', 'btn' + c, t); b.type = 'button'; b.onclick = fn; bar.appendChild(b);
+    });
+    document.body.appendChild(bar);
+  }
+  async function saveForRecipe() {
+    if (!ed) return;
+    const rec = Object.assign({}, ed.r);
+    rec.layout = ed.reset ? null : toSaved(ed.blocks);
+    const id = ed.r.id;
+    closeEdit();
+    try { await RecipeDB.save(rec); } catch (err) { alert('Не вдалося зберегти розташування: ' + err.message); }
+    await keepPage(id);
+  }
+  async function saveAsTemplate() {
+    if (!ed) return;
+    settings.tpl = toSaved(ed.blocks);
+    saveSettings(); syncSettingsUI();
+    const r = ed.r, id = r.id;
+    closeEdit();
+    if (r.layout) { // власна розкладка цього рецепта більше не потрібна — вона збігається з шаблоном
+      try { await RecipeDB.save(Object.assign({}, r, { layout: null })); } catch (err) { /* лишаємо як є */ }
+    }
+    await keepPage(id);
+  }
+  function resetToTemplate() {
+    if (!ed) return;
+    ed.blocks = resolveLayout(cleanBlocks(settings.tpl), null);
+    ed.reset = true;
+    render();
+  }
+
 
   // Оновити дані й залишитись на сторінці з рецептом id
   async function keepPage(id) {
@@ -731,7 +1019,7 @@
   function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
 
   function go(delta) {
-    if (animating) return;
+    if (animating || ed) return;
     const n = cur + delta * step();
     if (n < 0 || n >= pages.length) return;
     const old = cur;
@@ -873,7 +1161,7 @@
     }
     book.addEventListener('pointerdown', (e) => {
       if (animating || (e.pointerType === 'mouse' && e.button !== 0)) return;
-      if (e.target.closest('button,input,textarea,select,a,label,.dd')) return;
+      if (ed || e.target.closest('button,input,textarea,select,a,label,.dd')) return;
       drag = { x: e.clientX, y: e.clientY, fl: null };
     });
     book.addEventListener('pointermove', (e) => {
@@ -1031,6 +1319,8 @@
 
     // Клавіші ←/→ (не під час введення тексту)
     document.addEventListener('keydown', (e) => {
+      if (ed && e.key === 'Escape' && $('modal').hidden && $('settings').hidden && $('account').hidden) { exitEdit(); return; }
+      if (ed) return;
       if (!$('modal').hidden || !$('settings').hidden || !$('account').hidden) { if (e.key === 'Escape') { $('modal').hidden = true; $('settings').hidden = true; $('account').hidden = true; } return; }
       const t = e.target.tagName;
       if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || e.target.closest('.dd')) return;
@@ -1044,7 +1334,7 @@
     const book = $('book');
     book.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
     book.addEventListener('touchend', (e) => {
-      if (sx == null) return;
+      if (sx == null || ed) return;
       const dx = e.changedTouches[0].clientX - sx;
       const dy = e.changedTouches[0].clientY - sy;
       sx = null;

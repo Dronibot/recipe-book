@@ -86,6 +86,21 @@
     <div class="set-row"><span class="set-label">Показувати фото страв</span>
       <button type="button" id="setPhotos" class="switch" role="switch" aria-checked="true" aria-label="Показувати фото"></button></div>
 
+    <div class="set-group">Сторінки</div>
+    <div class="set-row col"><span class="set-label">Пропорції сторінки</span>
+      <div id="setRatio" class="seg" role="group">
+        <button type="button" data-v="a5">Книжкова A5</button><button type="button" data-v="square">Квадратна</button><button type="button" data-v="wide">Широка</button><button type="button" data-v="free">Вільна</button></div></div>
+    <div class="set-row col"><span class="set-label">Ширина книги <b id="bwVal"></b></span>
+      <input id="setBw" class="range" type="range" min="60" max="100" step="1"></div>
+    <div id="rowBh" class="set-row col"><span class="set-label">Висота книги (у «Вільній») <b id="bhVal"></b></span>
+      <input id="setBh" class="range" type="range" min="400" max="1100" step="10">
+      <div class="range-hint"><span>в інших режимах рахується з пропорції</span><span>обмежена екраном</span></div></div>
+    <div class="set-row col"><span class="set-label">Внутрішні поля сторінки <b id="padVal"></b></span>
+      <input id="setPad" class="range" type="range" min="10" max="50" step="1"></div>
+    <div class="set-row"><span class="set-label">Шаблон розташування: <b id="tplState"></b></span>
+      <button type="button" id="btnTplReset" class="btn small">Скинути шаблон</button></div>
+    <div class="set-row"><span class="set-label" style="font-size:.85rem;opacity:.8">Розташування блоків — кнопка ✥ на сторінці рецепта</span></div>
+
     <div class="set-group">Шрифт</div>
     <div class="set-row col"><span class="set-label">Шрифт тексту рецептів</span><div id="setFontBody" class="fontlist"></div></div>
     <div class="set-row col"><span class="set-label">Шрифт заголовків</span><div id="setFontHead" class="fontlist"></div></div>
