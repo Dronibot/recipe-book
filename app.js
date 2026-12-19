@@ -313,19 +313,34 @@
     const u = RecipeDB.isCloud && window.Cloud && Cloud.state && Cloud.state.user;
     if (RecipeDB.isCloud && !u) return false;
     const key = 'recipe-pack:' + pack.id + ':' + (u ? u.uid : 'local');
-    try { if (localStorage.getItem(key)) return false; } catch (e) { return false; }
+    const ver = String(pack.version || 1);
+    let done;
+    try { done = localStorage.getItem(key); } catch (e) { return false; }
+    if (done && done.split('|')[1] === ver) return false;
+    const firstTime = !done;
     packBusy = true;
     try {
       const have = await RecipeDB.getAll();
-      const ids = new Set(have.map((r) => r.id));
+      const byId = new Map(have.map((r) => [r.id, r]));
       const titles = new Set(have.map((r) => (r.title || '').trim().toLowerCase()));
       let added = 0;
       for (const r of pack.recipes) {
-        if (ids.has(r.id) || titles.has(r.title.trim().toLowerCase())) continue;
+        const old = byId.get(r.id);
+        if (old) {
+          // Нова версія набору: оновлюємо текст, якщо користувач цей рецепт сам не редагував
+          const untouched = !old.updatedAt || !old.createdAt || old.updatedAt - old.createdAt < 60000;
+          if (untouched && (old.steps !== r.steps || JSON.stringify(old.ingredients) !== JSON.stringify(r.ingredients))) {
+            // createdAt: 0 → normalize поставить createdAt = updatedAt, тож рецепт і далі вважається «не редагованим»
+            await RecipeDB.save(Object.assign({}, old, { steps: r.steps, ingredients: r.ingredients, title: r.title, createdAt: 0 }));
+            added++;
+          }
+          continue;
+        }
+        if (!firstTime || titles.has(r.title.trim().toLowerCase())) continue; // видалені не повертаємо
         await RecipeDB.save(Object.assign({}, r));
         added++;
       }
-      localStorage.setItem(key, String(Date.now()));
+      localStorage.setItem(key, Date.now() + '|' + ver);
       return added > 0;
     } finally { packBusy = false; }
   }
