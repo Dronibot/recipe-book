@@ -1,7 +1,7 @@
 // Офлайн-кеш: застосунок працює без інтернету після першого відкриття.
 // Змінюй VERSION при кожному оновленні файлів, щоб телефони підтягнули нову версію.
-const VERSION = 'recipe-book-v7';
-const FILES = ['./', 'index.html', 'style.css', 'storage.js', 'sample-data.js', 'app.js', 'firebase-config.js', 'cloud.js',
+const VERSION = 'recipe-book-v8';
+const FILES = ['./', 'index.html', 'style.css', 'storage.js', 'sample-data.js', 'recipe-pack.js', 'app.js', 'firebase-config.js', 'cloud.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

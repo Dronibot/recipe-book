@@ -298,9 +298,36 @@
     if (!RecipeDB.isCloud && (await RecipeDB.count()) === 0 && Array.isArray(window.SAMPLE_RECIPES)) {
       for (const r of window.SAMPLE_RECIPES) await RecipeDB.save(Object.assign({}, r));
     }
+    await addPack();
     booted = true;
     updateWipeLabel();
     await reload();
+  }
+
+  // Вбудований набір рецептів: один раз на кожну книгу (локальну чи акаунт).
+  // Додає лише ті, яких ще немає (за id або назвою); видалені потім не повертаються на цьому пристрої.
+  let packBusy = false;
+  async function addPack() {
+    const pack = window.RECIPE_PACK;
+    if (!pack || !Array.isArray(pack.recipes) || packBusy) return false;
+    const u = RecipeDB.isCloud && window.Cloud && Cloud.state && Cloud.state.user;
+    if (RecipeDB.isCloud && !u) return false;
+    const key = 'recipe-pack:' + pack.id + ':' + (u ? u.uid : 'local');
+    try { if (localStorage.getItem(key)) return false; } catch (e) { return false; }
+    packBusy = true;
+    try {
+      const have = await RecipeDB.getAll();
+      const ids = new Set(have.map((r) => r.id));
+      const titles = new Set(have.map((r) => (r.title || '').trim().toLowerCase()));
+      let added = 0;
+      for (const r of pack.recipes) {
+        if (ids.has(r.id) || titles.has(r.title.trim().toLowerCase())) continue;
+        await RecipeDB.save(Object.assign({}, r));
+        added++;
+      }
+      localStorage.setItem(key, String(Date.now()));
+      return added > 0;
+    } finally { packBusy = false; }
   }
 
   let booted = false;
@@ -323,6 +350,7 @@
     const p = pages[cur];
     const keepId = p && p.type === 'recipe' ? p.r.id : null;
     const keepIdx = cur;
+    try { await addPack(); } catch (e) { console.error(e); }
     all = await RecipeDB.getAll();
     applyFilters();
     let i = keepId ? pages.findIndex((x) => x.type === 'recipe' && x.r.id === keepId) : -1;
